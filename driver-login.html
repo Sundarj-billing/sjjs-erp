@@ -1,0 +1,108 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Driver Login | SJJ School ERP</title>
+<script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore-compat.js"></script>
+<style>
+*{box-sizing:border-box}body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;padding:18px;background:linear-gradient(135deg,#eaf1ff,#f8fafc);font-family:Arial,Helvetica,sans-serif;color:#172033}
+.card{width:100%;max-width:420px;background:#fff;border:1px solid #e2e8f0;border-radius:18px;padding:28px;box-shadow:0 12px 35px #173b6718}
+.brand{text-align:center;margin-bottom:22px}.logo{width:64px;height:64px;border-radius:18px;background:#e8f0ff;display:grid;place-items:center;font-size:32px;margin:0 auto 12px}
+h1{font-size:23px;margin:0 0 7px;color:#173b67}.sub{font-size:13px;color:#64748b;margin:0}
+label{display:block;font-size:13px;font-weight:bold;color:#475569;margin:16px 0 7px}
+input{width:100%;padding:13px;border:1px solid #cbd5e1;border-radius:9px;font-size:15px;outline:none}
+input:focus{border-color:#2563eb;box-shadow:0 0 0 3px #2563eb18}
+.pass{display:flex;gap:8px}.pass input{flex:1;min-width:0}.show{border:0;background:#e2e8f0;border-radius:9px;padding:0 13px;font-weight:bold;color:#334155;cursor:pointer}
+.submit{width:100%;margin-top:21px;padding:14px;border:0;border-radius:9px;background:#2563eb;color:#fff;font-size:15px;font-weight:bold;cursor:pointer}
+.submit:disabled{opacity:.6;cursor:not-allowed}.msg{display:none;margin-top:15px;padding:12px;border-radius:9px;font-size:13px;line-height:1.5}.msg.error{display:block;background:#fee2e2;color:#991b1b}.msg.success{display:block;background:#dcfce7;color:#166534}
+.bottom{text-align:center;margin-top:20px;font-size:12px;color:#64748b;line-height:1.6}.bottom a{color:#2563eb;text-decoration:none;font-weight:bold}
+</style>
+</head>
+<body>
+<main class="card">
+<div class="brand"><div class="logo">🚌</div><h1>Driver Login</h1><p class="sub">SJJ School Smart ERP 2.0 · Transport</p></div>
+<form id="loginForm">
+<label for="mobile">Registered Mobile Number</label>
+<input id="mobile" type="tel" inputmode="numeric" autocomplete="username" maxlength="10" pattern="[0-9]{10}" placeholder="Enter 10-digit mobile number" required>
+<label for="password">Password</label>
+<div class="pass"><input id="password" type="password" autocomplete="current-password" placeholder="Enter your password" required><button class="show" type="button" id="showPassword">Show</button></div>
+<button class="submit" id="loginBtn" type="submit">Driver Login</button>
+</form>
+<div id="message" class="msg"></div>
+<div class="bottom">Forgot your password? Please contact the school office.<br><a href="dashboard.html">🏠 Main Dashboard</a></div>
+</main>
+<script>
+const firebaseConfig={apiKey:"AIzaSyBPUZt958EX2E_MsCg6oz9HH4elI2sauSU",authDomain:"sjj-school-smart-erp-test.firebaseapp.com",projectId:"sjj-school-smart-erp-test",storageBucket:"sjj-school-smart-erp-test.firebasestorage.app",messagingSenderId:"15844968945",appId:"1:15844968945:web:6a6562205bee50b4719c50",measurementId:"G-5GVK71EJEC"};
+if(!firebase.apps.length)firebase.initializeApp(firebaseConfig);
+// Driver uses a separate named Firebase Auth session so Admin login remains untouched.
+const driverAuthApp = firebase.apps.find(app => app.name === "DriverPortalAuth")
+  || firebase.initializeApp(firebaseConfig, "DriverPortalAuth");
+const auth = driverAuthApp.auth();
+const db = driverAuthApp.firestore();
+const $ = id => document.getElementById(id);
+function showMessage(text,type="error"){$("message").textContent=text;$("message").className="msg "+type;}
+$("showPassword").addEventListener("click",()=>{const p=$("password");p.type=p.type==="password"?"text":"password";$("showPassword").textContent=p.type==="password"?"Show":"Hide";});
+auth.onAuthStateChanged(async user=>{
+ if(!user)return;
+ try{
+  const mapSnap=await db.collection("driverUidMap").doc(user.uid).get();
+  if(mapSnap.exists&&mapSnap.data().active===true){
+   const staffId=mapSnap.data().staffId;
+   const doc=await db.collection("transport_staff").doc(staffId).get();
+   if(doc.exists){
+    const d=doc.data();
+    if(d.authUid===user.uid&&d.staffType==="Driver"&&d.loginEnabled===true&&d.status==="Active"){
+     sessionStorage.setItem("sjjDriverDocId",doc.id);
+     sessionStorage.setItem("sjjDriverName",d.staffName||"Driver");
+     location.href="driver-dashboard.html";
+    }
+   }
+  }
+ }catch(e){console.error("Existing driver session check:",e);}
+});
+$("loginForm").addEventListener("submit",async e=>{
+ e.preventDefault();
+ const mobile=$("mobile").value.trim(),password=$("password").value,btn=$("loginBtn");
+ if(!/^[0-9]{10}$/.test(mobile))return showMessage("Enter the registered 10-digit mobile number.");
+ try{
+  btn.disabled=true;btn.textContent="Please wait...";
+  await auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL);
+  const lookup=await db.collection("driverLoginLookup").doc(encodeURIComponent(mobile)).get();
+  if(!lookup.exists||lookup.data().active!==true)throw new Error("Driver login not found or inactive. Please contact the school office.");
+  const mapping=lookup.data();
+  const credential=await auth.signInWithEmailAndPassword(mapping.authEmail,password);
+  const uidMap=await db.collection("driverUidMap").doc(credential.user.uid).get();
+  const uidData = uidMap.exists ? uidMap.data() : null;
+
+console.log("DRIVER DEBUG:", {
+  projectId: firebase.app().options.projectId,
+  loginUID: credential.user.uid,
+  uidMapExists: uidMap.exists,
+  uidMapActive: uidData?.active,
+  uidMapStaffId: uidData?.staffId,
+  lookupStaffId: mapping.staffId
+});
+  if(!uidMap.exists||uidMap.data().active!==true||uidMap.data().staffId!==mapping.staffId){
+   await auth.signOut();throw new Error("Driver security mapping is missing or inactive. Please contact the school office.");
+  }
+  const staffDoc=await db.collection("transport_staff").doc(mapping.staffId).get();
+  if(!staffDoc.exists){await auth.signOut();throw new Error("Driver profile not found. Please contact the school office.");}
+  const driver=staffDoc.data();
+  if(driver.authUid!==credential.user.uid||driver.loginEnabled!==true||driver.staffType!=="Driver"||driver.status!=="Active"){
+   await auth.signOut();throw new Error("This driver account is inactive or not correctly linked.");
+  }
+  sessionStorage.setItem("sjjDriverDocId",mapping.staffId);
+  sessionStorage.setItem("sjjDriverName",driver.staffName||"Driver");
+  location.href="driver-dashboard.html";
+ }catch(error){
+  console.error(error);
+  const invalid=error.code==="auth/invalid-credential"||error.code==="auth/wrong-password"||error.code==="auth/user-not-found";
+  showMessage(invalid?"Incorrect mobile number or password.":"Login Failed: "+error.message);
+ }finally{btn.disabled=false;btn.textContent="Driver Login";}
+});
+</script>
+</body>
+</html>
