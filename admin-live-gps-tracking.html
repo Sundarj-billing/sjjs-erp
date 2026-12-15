@@ -1,0 +1,294 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Live GPS Tracking | SJJ School ERP</title>
+
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore-compat.js"></script>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+
+<style>
+*{box-sizing:border-box;margin:0;padding:0;font-family:Arial,sans-serif}
+body{background:#f3f6fa;color:#243247}
+.page{max-width:1500px;margin:auto;padding:22px}
+.header{display:flex;justify-content:space-between;align-items:center;gap:14px;flex-wrap:wrap;margin-bottom:20px}
+.header h1{font-size:24px;color:#173653}
+.header p{font-size:13px;color:#718096;margin-top:6px}
+.home-btn{background:#173f63;color:#fff;text-decoration:none;padding:11px 15px;border-radius:8px;font-size:13px;font-weight:bold}
+.stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;margin-bottom:18px}
+.card{background:#fff;border:1px solid #e5ebf2;border-radius:12px;padding:17px;box-shadow:0 3px 12px #193b5b0a}
+.stat-label{font-size:12px;color:#718096}
+.stat-value{font-size:26px;font-weight:bold;color:#173653;margin-top:9px}
+.toolbar{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:12px}
+.toolbar h2{font-size:17px}
+.status{font-size:12px;color:#65758a}
+.status strong{color:#16834a}
+#map{height:480px;border-radius:12px;border:1px solid #dce5ee;z-index:1}
+.map-note{font-size:11px;color:#8793a2;margin-top:8px}
+.table-card{margin-top:18px;overflow:hidden}
+.table-head{display:flex;justify-content:space-between;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:14px}
+.table-head h2{font-size:17px}
+input,select{padding:10px 12px;border:1px solid #d5dee8;border-radius:7px;background:#fff;font-size:13px;max-width:100%}
+.table-wrap{overflow-x:auto}
+table{width:100%;border-collapse:collapse;min-width:850px}
+th,td{text-align:left;padding:12px 10px;border-bottom:1px solid #edf1f5;font-size:12px;vertical-align:middle}
+th{background:#f7f9fc;color:#617187;font-weight:bold}
+.badge{display:inline-block;padding:5px 8px;border-radius:20px;font-size:11px;font-weight:bold}
+.active{background:#e4f7eb;color:#147b40}
+.completed{background:#eaf0f7;color:#53657a}
+.muted{color:#8b98a8}
+.empty{text-align:center;padding:30px;color:#8b98a8;font-size:13px}
+.error{background:#fff0f0;color:#b42318;padding:12px;border-radius:8px;margin-bottom:12px;display:none;font-size:13px}
+@media(max-width:700px){.page{padding:13px}.stats{grid-template-columns:1fr 1fr}#map{height:390px}.header h1{font-size:20px}}
+@media(max-width:390px){.stats{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<div class="page" id="page" style="display:none">
+  <header class="header">
+    <div>
+      <h1>🛰️ Live GPS Tracking</h1>
+      <p>SJJ School Smart ERP 2.0 · Transport Monitoring</p>
+    </div>
+    <a class="home-btn" href="dashboard.html">🏠 Main Dashboard</a>
+  </header>
+
+  <div id="errorBox" class="error"></div>
+
+  <section class="stats">
+    <div class="card"><div class="stat-label">Active Trips</div><div class="stat-value" id="activeTrips">0</div></div>
+    <div class="card"><div class="stat-label">Vehicles Reporting GPS</div><div class="stat-value" id="gpsVehicles">0</div></div>
+    <div class="card"><div class="stat-label">Last Data Refresh</div><div class="stat-value" id="lastRefresh" style="font-size:17px">Waiting...</div></div>
+  </section>
+
+  <section class="card">
+    <div class="toolbar">
+      <h2>Vehicle Location Map</h2>
+      <div class="status" id="connectionStatus">Connecting to Firebase...</div>
+    </div>
+    <div id="map"></div>
+    <div class="map-note">Map tiles © OpenStreetMap contributors. Vehicle markers update automatically from Firebase while the driver's trip is active.</div>
+  </section>
+
+  <section class="card table-card">
+    <div class="table-head">
+      <h2>GPS & Trip Details</h2>
+      <div style="display:flex;gap:8px;flex-wrap:wrap">
+        <input id="searchInput" type="search" placeholder="Search driver / vehicle / route">
+        <select id="statusFilter">
+          <option value="All">All Status</option>
+          <option value="Active">Active</option>
+          <option value="Completed">Completed</option>
+        </select>
+      </div>
+    </div>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Driver</th><th>Vehicle</th><th>Route</th><th>Trip Status</th>
+            <th>Last GPS Update</th><th>Speed</th><th>Accuracy</th><th>Location</th>
+          </tr>
+        </thead>
+        <tbody id="locationRows"><tr><td colspan="8" class="empty">Waiting for GPS records...</td></tr></tbody>
+      </table>
+    </div>
+  </section>
+</div>
+
+<script>
+const firebaseConfig = {
+  apiKey: "AIzaSyBPUZt958EX2E_MsCg6oz9HH4elI2sauSU",
+  authDomain: "sjj-school-smart-erp-test.firebaseapp.com",
+  projectId: "sjj-school-smart-erp-test",
+  storageBucket: "sjj-school-smart-erp-test.firebasestorage.app",
+  messagingSenderId: "15844968945",
+  appId: "1:15844968945:web:6a6562205bee50b4719c50",
+  measurementId: "G-5GVK71EJEC"
+};
+
+if (!firebase.apps.length) firebase.initializeApp(firebaseConfig);
+const auth = firebase.auth();
+const db = firebase.firestore();
+
+const SCHOOL_LOCATION = [23.74169892763266, 91.23871502698486];
+let map, markers = {}, locationRecords = [], tripRecords = [];
+let unsubscribeLocations = null, unsubscribeTrips = null;
+
+const $ = id => document.getElementById(id);
+
+function showError(message){
+  $("errorBox").style.display = "block";
+  $("errorBox").textContent = message;
+}
+function hideError(){
+  $("errorBox").style.display = "none";
+  $("errorBox").textContent = "";
+}
+function safeText(value){
+  return String(value ?? "").replace(/[&<>"']/g, ch => ({
+    "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"
+  }[ch]));
+}
+function asDate(value){
+  if(!value) return null;
+  if(typeof value.toDate === "function") return value.toDate();
+  if(value.seconds) return new Date(value.seconds * 1000);
+  const d = new Date(value);
+  return Number.isNaN(d.getTime()) ? null : d;
+}
+function formatDate(value){
+  const d = asDate(value);
+  return d ? d.toLocaleString("en-IN") : "Not available";
+}
+function formatSpeed(value){
+  const n = Number(value);
+  return Number.isFinite(n) && n >= 0 ? (n * 3.6).toFixed(1) + " km/h" : "—";
+}
+function initMap(){
+  map = L.map("map").setView(SCHOOL_LOCATION, 14);
+  L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+    maxZoom: 19,
+    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
+  }).addTo(map);
+  L.marker(SCHOOL_LOCATION).addTo(map).bindPopup("<b>SJJ School</b><br>School location");
+}
+function getTripForLocation(loc){
+  return tripRecords.find(t =>
+    t.id === loc.tripId ||
+    (t.data.driverId && t.data.driverId === loc.driverId && t.data.status === "Active")
+  );
+}
+function render(){
+  const activeTrips = tripRecords.filter(t => t.data.status === "Active");
+  const activeLocations = locationRecords.filter(l =>
+    l.data.status === "Active" &&
+    Number.isFinite(Number(l.data.latitude)) &&
+    Number.isFinite(Number(l.data.longitude))
+  );
+
+  $("activeTrips").textContent = activeTrips.length;
+  $("gpsVehicles").textContent = activeLocations.length;
+  $("lastRefresh").textContent = new Date().toLocaleTimeString("en-IN");
+  $("connectionStatus").innerHTML = '<strong>● Live Firebase connection</strong>';
+
+  const activeIds = new Set();
+  activeLocations.forEach(loc => {
+    const d = loc.data;
+    const lat = Number(d.latitude), lng = Number(d.longitude);
+    const key = loc.id;
+    activeIds.add(key);
+
+    const driver = d.driverName || "Driver";
+    const vehicle = d.vehicleNumber || "Vehicle";
+    const route = d.routeName || "Route not assigned";
+    const popup = `<b>${safeText(driver)}</b><br>${safeText(vehicle)}<br>${safeText(route)}<br>Updated: ${safeText(formatDate(d.timestamp || d.updatedAt || d.clientUpdatedAt))}`;
+
+    if(markers[key]){
+      markers[key].setLatLng([lat,lng]).setPopupContent(popup);
+    }else{
+      markers[key] = L.marker([lat,lng]).addTo(map).bindPopup(popup);
+    }
+  });
+
+  Object.keys(markers).forEach(key => {
+    if(!activeIds.has(key)){
+      map.removeLayer(markers[key]);
+      delete markers[key];
+    }
+  });
+
+  const q = $("searchInput").value.trim().toLowerCase();
+  const status = $("statusFilter").value;
+  const rows = locationRecords.map(loc => {
+    const d = loc.data;
+    const trip = getTripForLocation(loc);
+    const tripStatus = trip ? (trip.data.status || "Unknown") : (d.status || "Unknown");
+    return {loc,d,tripStatus};
+  }).filter(item => {
+    const haystack = [
+      item.d.driverName,item.d.vehicleNumber,item.d.routeName,item.tripStatus
+    ].join(" ").toLowerCase();
+    return (status === "All" || item.tripStatus === status) && haystack.includes(q);
+  }).sort((a,b) => {
+    const da = asDate(a.d.timestamp || a.d.updatedAt || a.d.clientUpdatedAt)?.getTime() || 0;
+    const dbb = asDate(b.d.timestamp || b.d.updatedAt || b.d.clientUpdatedAt)?.getTime() || 0;
+    return dbb-da;
+  });
+
+  if(!rows.length){
+    $("locationRows").innerHTML = '<tr><td colspan="8" class="empty">No matching GPS records. Start a driver trip to receive live location.</td></tr>';
+    return;
+  }
+
+  $("locationRows").innerHTML = rows.map(({d,tripStatus}) => {
+    const statusClass = tripStatus === "Active" ? "active" : "completed";
+    const lat = Number(d.latitude), lng = Number(d.longitude);
+    const hasCoords = Number.isFinite(lat) && Number.isFinite(lng);
+    const locationLink = hasCoords
+      ? `<a target="_blank" rel="noopener" href="https://www.openstreetmap.org/?mlat=${encodeURIComponent(lat)}&mlon=${encodeURIComponent(lng)}#map=17/${encodeURIComponent(lat)}/${encodeURIComponent(lng)}">View</a>`
+      : "—";
+    return `<tr>
+      <td><b>${safeText(d.driverName || "Driver")}</b><br><span class="muted">${safeText(d.driverId || "")}</span></td>
+      <td>${safeText(d.vehicleNumber || "—")}</td>
+      <td>${safeText(d.routeName || "—")}</td>
+      <td><span class="badge ${statusClass}">${safeText(tripStatus)}</span></td>
+      <td>${safeText(formatDate(d.timestamp || d.updatedAt || d.clientUpdatedAt))}</td>
+      <td>${safeText(formatSpeed(d.speed))}</td>
+      <td>${Number.isFinite(Number(d.accuracy)) ? Math.round(Number(d.accuracy)) + " m" : "—"}</td>
+      <td>${locationLink}</td>
+    </tr>`;
+  }).join("");
+}
+
+function startListeners(){
+  unsubscribeLocations = db.collection("transport_live_locations").onSnapshot(snapshot => {
+    locationRecords = snapshot.docs.map(doc => ({id:doc.id,data:doc.data()}));
+    hideError();
+    render();
+  }, error => {
+    console.error("Live location listener:", error);
+    showError("Unable to read live GPS locations: " + error.message);
+    $("connectionStatus").textContent = "GPS data access error";
+  });
+
+  unsubscribeTrips = db.collection("transport_trips").onSnapshot(snapshot => {
+    tripRecords = snapshot.docs.map(doc => ({id:doc.id,data:doc.data()}));
+    render();
+  }, error => {
+    console.error("Trip listener:", error);
+    showError("Unable to read trip records: " + error.message);
+  });
+}
+
+$("searchInput").addEventListener("input", render);
+$("statusFilter").addEventListener("change", render);
+
+auth.onAuthStateChanged(async user => {
+  if(!user){
+    window.location.replace("login.html");
+    return;
+  }
+  try{
+    const userDoc = await db.collection("users").doc(user.uid).get();
+    if(!userDoc.exists || userDoc.data().role !== "super_admin" || userDoc.data().active !== true){
+      await auth.signOut();
+      window.location.replace("login.html");
+      return;
+    }
+    $("page").style.display = "block";
+    initMap();
+    startListeners();
+  }catch(error){
+    console.error(error);
+    showError("Admin verification failed: " + error.message);
+    $("page").style.display = "block";
+  }
+});
+</script>
+</body>
+</html>

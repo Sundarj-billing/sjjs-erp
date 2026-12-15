@@ -1,0 +1,225 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Driver Dashboard | SJJ School ERP</title>
+<script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore-compat.js"></script>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f3f6fb;color:#172033;font-family:Arial,Helvetica,sans-serif}
+header{background:linear-gradient(120deg,#173b67,#2563eb);color:white;padding:18px 22px;display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+header h1{font-size:21px;margin:0 0 5px}header p{margin:0;font-size:13px;opacity:.9}.logout{border:0;background:#fff;color:#173b67;padding:10px 14px;border-radius:9px;font-weight:bold;cursor:pointer}
+.container{max-width:1050px;margin:22px auto;padding:0 16px}.welcome{font-size:14px;color:#64748b;margin:0 0 15px}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}.panel{background:#fff;border:1px solid #e2e8f0;border-radius:14px;padding:20px;box-shadow:0 3px 12px #0f172a08}
+.panel h2{font-size:17px;color:#173b67;margin:0 0 15px}.info{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.item{background:#f8fafc;border:1px solid #e2e8f0;border-radius:9px;padding:12px;min-width:0}.item small{display:block;color:#64748b;font-size:11px;margin-bottom:5px}.item strong{font-size:14px;overflow-wrap:anywhere}
+.route-card{margin-top:14px;padding:13px;border-radius:10px;background:#eff6ff;border:1px solid #bfdbfe;font-size:13px;line-height:1.7}
+.notice{display:none;padding:12px;border-radius:9px;margin-bottom:15px;font-size:14px;line-height:1.5}.notice.error{display:block;background:#fee2e2;color:#991b1b}.notice.success{display:block;background:#dcfce7;color:#166534}.notice.info{display:block;background:#dbeafe;color:#1e40af}
+.trip-state{display:flex;align-items:center;gap:9px;font-size:14px;margin-bottom:15px}.dot{width:10px;height:10px;border-radius:50%;background:#94a3b8}.dot.active{background:#16a34a;box-shadow:0 0 0 4px #dcfce7}
+button.action{width:100%;padding:15px;border:0;border-radius:10px;font-size:15px;font-weight:bold;cursor:pointer}.start{background:#16a34a;color:white}.end{background:#dc2626;color:white}.action:disabled{opacity:.5;cursor:not-allowed}
+.hint{font-size:12px;color:#64748b;line-height:1.6;margin:13px 0 0}.student-list{max-height:310px;overflow:auto}.student{padding:10px 0;border-bottom:1px solid #e2e8f0;font-size:13px;display:flex;justify-content:space-between;gap:12px}.student:last-child{border-bottom:0}.muted{color:#64748b}
+.full{grid-column:1/-1}.footer{text-align:center;color:#94a3b8;font-size:11px;margin:20px 0}
+@media(max-width:700px){.grid{grid-template-columns:1fr}.full{grid-column:auto}.info{grid-template-columns:1fr 1fr}header{padding:15px}.container{margin:15px auto}.panel{padding:16px}}
+</style>
+</head>
+<body>
+<header><div><h1>🚌 Driver Dashboard</h1><p>SJJ School Smart ERP 2.0 · Transport</p></div><button class="logout" id="logoutBtn">Logout</button></header>
+<main class="container">
+<p class="welcome" id="welcome">Loading driver profile...</p>
+<div id="notice" class="notice"></div>
+<div class="grid">
+<section class="panel">
+<h2>👤 Driver & Vehicle Details</h2>
+<div class="info">
+<div class="item"><small>Driver Name</small><strong id="driverName">—</strong></div>
+<div class="item"><small>Mobile</small><strong id="driverMobile">—</strong></div>
+<div class="item"><small>Vehicle Number</small><strong id="vehicleNumber">—</strong></div>
+<div class="item"><small>Vehicle Type</small><strong id="vehicleType">—</strong></div>
+</div>
+<div class="route-card" id="routeInfo">Loading assigned route...</div>
+</section>
+<section class="panel">
+<h2>📍 Trip Control</h2>
+<div class="trip-state"><span class="dot" id="tripDot"></span><strong id="tripStatus">No active trip</strong></div>
+<button class="action start" id="startBtn" disabled>▶ Start Trip</button>
+<button class="action end" id="endBtn" style="display:none">■ End Trip</button>
+<p class="hint">Your phone's location is shared with the school only while a trip is active. GPS permission and internet connection are required. Keep this page open during the trip; background tracking is not guaranteed in a mobile browser.</p>
+<div class="item" style="margin-top:13px"><small>Last GPS Update</small><strong id="lastGps">Not started</strong></div>
+</section>
+<section class="panel full">
+<h2>🎒 Students Assigned to This Route</h2>
+<div id="studentList" class="student-list"><span class="muted">Loading students...</span></div>
+</section>
+</div>
+<div class="footer">© 2026 Sundar Jibaner Janna School · Location tracking is limited to an active trip.</div>
+</main>
+<script>
+const firebaseConfig={apiKey:"AIzaSyBPUZt958EX2E_MsCg6oz9HH4elI2sauSU",authDomain:"sjj-school-smart-erp-test.firebaseapp.com",projectId:"sjj-school-smart-erp-test",storageBucket:"sjj-school-smart-erp-test.firebasestorage.app",messagingSenderId:"15844968945",appId:"1:15844968945:web:6a6562205bee50b4719c50",measurementId:"G-5GVK71EJEC"};
+if(!firebase.apps.length)firebase.initializeApp(firebaseConfig);
+// Driver uses the same separate named Auth app as driver-login.html.
+const driverAuthApp = firebase.apps.find(app => app.name === "DriverPortalAuth")
+  || firebase.initializeApp(firebaseConfig, "DriverPortalAuth");
+const auth = driverAuthApp.auth();
+const db = driverAuthApp.firestore();
+const $ = id => document.getElementById(id);
+let driverUser=null,driverDocId="",driver=null,route=null,vehicle=null,tripId=null,watchId=null,locationBusy=false,activeTripUnsub=null;
+let assignmentList=[];
+function notice(msg,type="info"){$("notice").textContent=msg;$("notice").className="notice "+type;}
+function esc(v){return String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));}
+function setTripUI(active){
+ $("tripDot").className=active?"dot active":"dot";
+ $("tripStatus").textContent=active?"Trip is Active":"No active trip";
+ $("startBtn").style.display=active?"none":"block";
+ $("endBtn").style.display=active?"block":"none";
+ $("startBtn").disabled=active||!route;
+}
+function getGeo(){
+ return new Promise((resolve,reject)=>{
+  if(!navigator.geolocation)return reject(new Error("This browser does not support GPS."));
+  navigator.geolocation.getCurrentPosition(position=>{
+   const accuracy=Number(position.coords.accuracy);
+   if(!Number.isFinite(accuracy)||accuracy>100){
+    reject(new Error("GPS accuracy is currently "+(Number.isFinite(accuracy)?Math.round(accuracy):"unknown")+" m. Please move to an open area, enable phone Location/GPS, wait for accuracy within 100 m, and try again. No trip was started."));
+    return;
+   }
+   resolve(position);
+  },reject,{enableHighAccuracy:true,timeout:30000,maximumAge:0});
+ });
+}
+async function saveLocation(position){
+ if(!tripId||locationBusy)return;
+ const currentTripId=tripId;
+ const c=position.coords;
+ const accuracy=Number(c.accuracy);
+ if(!Number.isFinite(accuracy)||accuracy>100){
+  notice("GPS signal is too inaccurate ("+(Number.isFinite(accuracy)?Math.round(accuracy):"unknown")+" m). Waiting for a better GPS fix; this location was not shared.","error");
+  return;
+ }
+ locationBusy=true;
+ const serverTime=firebase.firestore.FieldValue.serverTimestamp();
+ const payload={
+  tripId:currentTripId,driverId:driverDocId,driverUid:driverUser.uid,
+  driverName:driver?.staffName||"Driver",
+  vehicleId:driver.assignedVehicleId||route?.vehicleId||"",
+  vehicleNumber:vehicle?.vehicleNumber||driver.assignedVehicleNumber||route?.vehicleNumber||"",
+  routeId:route?.id||"",routeName:route?.routeName||"",routeCode:route?.routeCode||"",
+  latitude:c.latitude,longitude:c.longitude,accuracy,
+  heading:c.heading??null,speed:c.speed??null,status:"Active",
+  timestamp:serverTime,updatedAt:serverTime,
+  clientUpdatedAt:new Date().toISOString()
+ };
+ try{
+  // Do not let an old GPS callback overwrite a trip that has already ended.
+  if(tripId!==currentTripId)return;
+  await db.collection("transport_live_locations").doc(driverDocId).set(payload,{merge:true});
+  $("lastGps").textContent=new Date().toLocaleTimeString()+" · accuracy "+Math.round(accuracy)+" m";
+ }catch(e){console.error(e);notice("GPS update could not be saved: "+e.message,"error");}
+ finally{locationBusy=false;}
+}
+function startWatching(){
+ if(watchId!==null)return;
+ watchId=navigator.geolocation.watchPosition(saveLocation,error=>{
+  console.error(error);
+  notice(error.code===1?"Location permission denied. Allow location access in your browser.":"GPS signal unavailable. Keep the trip active and check your phone's location and internet.", "error");
+ },{enableHighAccuracy:true,maximumAge:5000,timeout:20000});
+}
+async function loadProfile(user){
+ driverUser=user;
+ driverDocId=sessionStorage.getItem("sjjDriverDocId")||"";
+ if(!driverDocId){
+  const mapSnap=await db.collection("driverUidMap").doc(user.uid).get();
+  if(!mapSnap.exists||mapSnap.data().active!==true)throw new Error("Driver security mapping not found. Please contact the school office.");
+  driverDocId=mapSnap.data().staffId;
+ }
+ const staffSnap=await db.collection("transport_staff").doc(driverDocId).get();
+ if(!staffSnap.exists)throw new Error("Driver profile not found.");
+ driver=staffSnap.data();
+ if(driver.staffType!=="Driver"||driver.loginEnabled!==true||driver.status!=="Active"||driver.authUid!==user.uid)throw new Error("Driver account is inactive or not correctly linked.");
+ $("driverName").textContent=driver.staffName||"Driver";
+ $("driverMobile").textContent=driver.mobile||"—";
+ $("welcome").textContent="Welcome, "+(driver.staffName||"Driver")+". Please start location sharing only when your trip begins.";
+ const routesSnap=await db.collection("transport_routes").where("driverId","==",driverDocId).where("status","==","Active").get();
+ route=routesSnap.empty?null:{id:routesSnap.docs[0].id,...routesSnap.docs[0].data()};
+ if(!route){
+  $("routeInfo").textContent="No active route is assigned to you. Please contact the school office.";
+  $("startBtn").disabled=true;
+ }else{
+  $("routeInfo").innerHTML="<strong>"+esc(route.routeName||"Route")+"</strong><br>Route Code: "+esc(route.routeCode||"—")+"<br>From: "+esc(route.startPoint||"—")+" → School: "+esc(route.destination||"—");
+  $("startBtn").disabled=false;
+ }
+ const vehicleId=driver.assignedVehicleId||route?.vehicleId||"";
+ if(vehicleId){
+  const v=await db.collection("transport_vehicles").doc(vehicleId).get();
+  vehicle=v.exists?v.data():null;
+ }
+ $("vehicleNumber").textContent=vehicle?.vehicleNumber||driver.assignedVehicleNumber||route?.vehicleNumber||"Not assigned";
+ $("vehicleType").textContent=vehicle?.vehicleType||"—";
+ if(route){
+  const as=await db.collection("transport_student_assignments").where("routeId","==",route.id).where("status","==","Active").get();
+  assignmentList=as.docs.map(d=>({id:d.id,...d.data()}));
+  $("studentList").innerHTML=assignmentList.length?assignmentList.map(s=>`<div class="student"><span><strong>${esc(s.studentName)}</strong><br><span class="muted">${esc(s.studentId||"")} · ${esc(s.studentClass||"")}</span></span><span style="text-align:right">Pickup: ${esc(s.pickupPoint||"—")}<br>Drop: ${esc(s.dropPoint||"—")}</span></div>`).join(""):'<span class="muted">No active student assignments on this route.</span>';
+ }else $("studentList").innerHTML='<span class="muted">No active route assigned.</span>';
+ await checkActiveTrip();
+}
+async function checkActiveTrip(){
+ const snap=await db.collection("transport_trips").where("driverId","==",driverDocId).where("driverUid","==",driverUser.uid).where("status","==","Active").limit(1).get();
+ if(!snap.empty){
+  const d=snap.docs[0];tripId=d.id;setTripUI(true);notice("An active trip was found. GPS tracking will resume after you allow location access.","info");startWatching();
+ }else{tripId=null;setTripUI(false);}
+}
+$("startBtn").addEventListener("click",async()=>{
+ if(!route||!driverUser)return;
+ const btn=$("startBtn");btn.disabled=true;btn.textContent="Checking GPS...";
+ try{
+  const position=await getGeo();
+  const tripRef=db.collection("transport_trips").doc();
+  const data={driverId:driverDocId,driverUid:driverUser.uid,driverName:driver.staffName||"",vehicleId:driver.assignedVehicleId||route.vehicleId||"",vehicleNumber:vehicle?.vehicleNumber||route.vehicleNumber||driver.assignedVehicleNumber||"",routeId:route.id,routeName:route.routeName||"",routeCode:route.routeCode||"",status:"Active",startedAt:firebase.firestore.FieldValue.serverTimestamp(),startedAtClient:new Date().toISOString(),startLatitude:position.coords.latitude,startLongitude:position.coords.longitude,createdAt:firebase.firestore.FieldValue.serverTimestamp()};
+  await tripRef.set(data);
+  tripId=tripRef.id;
+  await saveLocation(position);
+  startWatching();setTripUI(true);notice("Trip started. Your live location is now shared with the school until you end the trip.","success");
+ }catch(e){console.error(e);notice("Could not start trip: "+(e.message||"GPS permission or connection problem."),"error");}
+ finally{btn.textContent="▶ Start Trip";btn.disabled=!route||!!tripId;}
+});
+$("endBtn").addEventListener("click",async()=>{
+ if(!tripId)return;
+ if(!confirm("End this trip now? Live location sharing will stop."))return;
+ const btn=$("endBtn");
+ const endingTripId=tripId;
+ btn.disabled=true;btn.textContent="Ending trip...";
+ // Stop new GPS callbacks immediately so they cannot change a completed trip back to Active.
+ if(watchId!==null){navigator.geolocation.clearWatch(watchId);watchId=null;}
+ tripId=null;
+ try{
+  await db.collection("transport_trips").doc(endingTripId).update({
+   status:"Completed",endedAt:firebase.firestore.FieldValue.serverTimestamp(),endedAtClient:new Date().toISOString()
+  });
+  await db.collection("transport_live_locations").doc(driverDocId).set({
+   tripId:endingTripId,status:"Completed",
+   endedAt:firebase.firestore.FieldValue.serverTimestamp(),
+   timestamp:firebase.firestore.FieldValue.serverTimestamp(),
+   updatedAt:firebase.firestore.FieldValue.serverTimestamp()
+  },{merge:true});
+  setTripUI(false);$("lastGps").textContent="Trip ended";
+  notice("Trip ended successfully. Live location sharing has stopped.","success");
+ }catch(e){
+  console.error(e);
+  tripId=endingTripId;
+  notice("Could not fully end trip: "+e.message+". Please retry End Trip.","error");
+  startWatching();setTripUI(true);
+ }finally{btn.disabled=false;btn.textContent="■ End Trip";}
+});
+$("logoutBtn").addEventListener("click",async()=>{
+ if(tripId){notice("Please End Trip before logging out. This keeps trip status accurate.","error");return;}
+ try{if(activeTripUnsub)activeTripUnsub();await auth.signOut();sessionStorage.removeItem("sjjDriverDocId");sessionStorage.removeItem("sjjDriverName");location.href="driver-login.html";}
+ catch(e){notice("Logout failed: "+e.message,"error");}
+});
+auth.onAuthStateChanged(async user=>{
+ if(!user){location.href="driver-login.html";return;}
+ try{await loadProfile(user);}catch(e){console.error(e);notice(e.message,"error");}
+});
+</script>
+</body>
+</html>
